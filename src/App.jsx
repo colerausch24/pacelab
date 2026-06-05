@@ -82,10 +82,10 @@ function elevFactor(profile, mi, total) {
   return Math.max(0.85, Math.min(1.25, gain > 0 ? 1+(gain/100)*0.022 : 1+(gain/100)*0.008));
 }
 
-function callClaude(system, userMsg, onChunk) {
+function callClaude(system, userMsg, onChunk, apiKey) {
   return fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(apiKey ? { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" } : {}) },
     body: JSON.stringify({
       model: "claude-sonnet-4-20250514",
       max_tokens: 1000,
@@ -225,7 +225,7 @@ function FuelPlan({ goalSec, fuelStrat, miles, profile }) {
   );
 }
 
-function CoachChat({ raceCtx, profile: runnerProfile }) {
+function CoachChat({ raceCtx, profile: runnerProfile, apiKey = "" }) {
   const [msgs, setMsgs] = useState([]);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
@@ -275,7 +275,7 @@ Always reference their specific race, goal, conditions, and strategy when releva
     try {
       await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(apiKey ? { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" } : {}) },
         body: JSON.stringify({
           model: "claude-sonnet-4-20250514",
           max_tokens: 1000,
@@ -374,7 +374,7 @@ Always reference their specific race, goal, conditions, and strategy when releva
 
 // ─── Main App ────────────────────────────────────────────────────────────────
 
-export default function PaceLab() {
+export default function PaceLab({ apiKey = "", onResetKey }) {
   // Race setup
   const [raceName, setRaceName]     = useState("");
   const [raceInfo, setRaceInfo]     = useState(null);
@@ -416,7 +416,7 @@ export default function PaceLab() {
     try {
       const res = await fetch("https://api.anthropic.com/v1/messages", {
         method:"POST",
-        headers:{"Content-Type":"application/json"},
+        headers:{"Content-Type":"application/json",...(apiKey?{"x-api-key":apiKey,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"}:{})},
         body: JSON.stringify({
           model:"claude-sonnet-4-20250514",
           max_tokens:1000,
@@ -553,12 +553,18 @@ export default function PaceLab() {
             <div style={{fontFamily:"'Bebas Neue',sans-serif",fontSize:44,letterSpacing:5,lineHeight:1,color:"#fff"}}>PACE LAB</div>
             <div style={{fontSize:10,color:"#374151",letterSpacing:4,textTransform:"uppercase",marginTop:3}}>Race Strategy & AI Coach</div>
           </div>
-          <button onClick={()=>setShowProfile(p=>!p)} style={{
-            background:"rgba(255,255,255,0.04)",border:"1px solid rgba(255,255,255,0.08)",
-            borderRadius:8,padding:"7px 14px",color:"#9ca3af",fontSize:11,cursor:"pointer",
-          }}>
-            {showProfile?"▲ Runner Profile":"▼ Runner Profile"}
-          </button>
+          <div style={{display:"flex",gap:8}}>
+            {onResetKey && <button onClick={onResetKey} style={{
+              background:"transparent",border:"1px solid rgba(255,255,255,0.06)",
+              borderRadius:8,padding:"7px 14px",color:"#4b5563",fontSize:11,cursor:"pointer",
+            }}>Change Key</button>}
+            <button onClick={()=>setShowProfile(p=>!p)} style={{
+              background:"rgba(255,255,255,0.04)",border:"1px solid rgba(255,255,255,0.08)",
+              borderRadius:8,padding:"7px 14px",color:"#9ca3af",fontSize:11,cursor:"pointer",
+            }}>
+              {showProfile?"▲ Runner Profile":"▼ Runner Profile"}
+            </button>
+          </div>
         </div>
 
         {/* Runner Profile */}
@@ -776,7 +782,7 @@ export default function PaceLab() {
             {/* Coach */}
             {activeTab==="coach" && (
               <div style={{height:440,display:"flex",flexDirection:"column"}}>
-                <CoachChat raceCtx={raceCtx} profile={runnerProfile}/>
+                <CoachChat raceCtx={raceCtx} profile={runnerProfile} apiKey={apiKey}/>
               </div>
             )}
           </div>
@@ -785,3 +791,105 @@ export default function PaceLab() {
     </div>
   );
 }
+
+// ─── API Key Gate ─────────────────────────────────────────────────────────────
+
+function ApiKeyGate({ onKey }) {
+  const [val, setVal] = useState("");
+  const [err, setErr] = useState("");
+  const [testing, setTesting] = useState(false);
+
+  const submit = async () => {
+    if (!val.trim().startsWith("sk-ant-")) {
+      setErr("That doesn't look like an Anthropic key — should start with sk-ant-");
+      return;
+    }
+    setTesting(true);
+    setErr("");
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": val.trim(),
+          "anthropic-version": "2023-06-01",
+          "anthropic-dangerous-direct-browser-access": "true",
+        },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 10,
+          messages: [{ role: "user", content: "hi" }],
+        }),
+      });
+      if (res.ok) {
+        onKey(val.trim());
+      } else {
+        const d = await res.json();
+        setErr(d?.error?.message || "Invalid key — double check and try again.");
+      }
+    } catch {
+      setErr("Connection error. Check your key and try again.");
+    }
+    setTesting(false);
+  };
+
+  return (
+    <div style={{
+      minHeight:"100vh", background:"#080810", display:"flex",
+      alignItems:"center", justifyContent:"center", padding:24,
+      fontFamily:"'DM Mono','Fira Code','Courier New',monospace",
+    }}>
+      <style>{`@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Bebas+Neue&display=swap');`}</style>
+      <div style={{maxWidth:420, width:"100%"}}>
+        <div style={{fontFamily:"'Bebas Neue',sans-serif",fontSize:44,letterSpacing:5,color:"#fff",marginBottom:4}}>PACE LAB</div>
+        <div style={{fontSize:10,color:"#374151",letterSpacing:4,textTransform:"uppercase",marginBottom:32}}>Race Strategy & AI Coach</div>
+
+        <div style={{background:"rgba(255,255,255,0.025)",border:"1px solid rgba(255,255,255,0.07)",borderRadius:12,padding:24}}>
+          <div style={{fontSize:13,color:"#9ca3af",marginBottom:6,lineHeight:1.6}}>
+            Pace Lab uses the Anthropic API for race search, weather, and your AI coach.
+            Enter your API key to get started — it stays in your browser only.
+          </div>
+          <div style={{fontSize:11,color:"#4b5563",marginBottom:20}}>
+            Don't have one? Get a free key at{" "}
+            <a href="https://console.anthropic.com" target="_blank" rel="noreferrer"
+              style={{color:"#60a5fa",textDecoration:"none"}}>console.anthropic.com</a>
+          </div>
+          <input
+            value={val}
+            onChange={e => { setVal(e.target.value); setErr(""); }}
+            onKeyDown={e => e.key === "Enter" && submit()}
+            placeholder="sk-ant-api03-..."
+            type="password"
+            style={{
+              width:"100%", background:"rgba(255,255,255,0.05)",
+              border:`1px solid ${err?"rgba(248,113,113,0.5)":"rgba(255,255,255,0.1)"}`,
+              borderRadius:7, padding:"10px 13px", color:"#e5e7eb",
+              fontSize:13, outline:"none", fontFamily:"inherit", marginBottom:8,
+            }}
+          />
+          {err && <div style={{fontSize:11,color:"#f87171",marginBottom:8}}>{err}</div>}
+          <button
+            onClick={submit}
+            disabled={testing || !val.trim()}
+            style={{
+              width:"100%", background:"#60a5fa", color:"#000", border:"none",
+              borderRadius:7, padding:"10px", fontSize:13, cursor:"pointer",
+              fontFamily:"inherit", opacity: testing||!val.trim() ? 0.5 : 1,
+            }}
+          >
+            {testing ? "Checking..." : "Launch Pace Lab →"}
+          </button>
+        </div>
+        <div style={{fontSize:10,color:"#374151",marginTop:12,textAlign:"center"}}>
+          Your key is never stored or sent anywhere except directly to Anthropic.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Root ─────────────────────────────────────────────────────────────────────
+
+const _OriginalPaceLab = PaceLab;
+
+export { ApiKeyGate };
