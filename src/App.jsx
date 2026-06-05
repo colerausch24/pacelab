@@ -850,7 +850,7 @@ function ApiKeyGate({ onKey }) {
             Enter your API key to get started — it stays in your browser only.
           </div>
           <div style={{fontSize:11,color:"#4b5563",marginBottom:20}}>
-            Don't have one? Get a free key at{" "}
+            Don't have one? Get a key at{" "}
             <a href="https://console.anthropic.com" target="_blank" rel="noreferrer"
               style={{color:"#60a5fa",textDecoration:"none"}}>console.anthropic.com</a>
           </div>
